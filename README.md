@@ -1,165 +1,189 @@
-# DA-RAG: Dynamic Retrieval-Augmented Generation
+# DA-RAG: Clarification-First Agentic RAG
 
-DA-RAG is a system that improves response accuracy and efficiency by dynamically narrowing down topics after a user submits a query. The system first identifies broader topics, asks clarifying questions, and then retrieves and generates targeted responses based on the narrowed-down topic.
+DA-RAG is a clarification-first Retrieval-Augmented Generation system designed for ambiguous user queries. Instead of always answering immediately, the agent decides whether to ask a focused follow-up question, retrieve and answer, or abstain when evidence is weak.
 
-## Key Features
+## Research Claim and Hypothesis
 
-- **Dynamic Topic Narrowing**: Automatically narrows down broad topics through clarification questions
-- **Targeted Knowledge Retrieval**: Retrieves information relevant only to the specified topic
-- **Semantic Search**: Uses FAISS and sentence embeddings for efficient similarity search
-- **Conversational Flow**: Maintains coherent conversation while refining topics
-- **Performance Monitoring**: Tracks retrieval and generation performance metrics
-- **Web Interface**: Interactive Flask-based web application for easy interaction
-- **Real-time Updates**: WebSocket support for dynamic conversation updates
+**Core claim:** A clarification-first retrieval policy improves answer relevance and factuality for ambiguous queries in agentic RAG.
 
-## System Components
+**Hypothesis:** Compared with vanilla RAG, policy-based clarification-first RAG improves relevance and faithfulness on ambiguous queries while keeping clarification turns bounded.
 
-### 1. Retriever (`retriever.py`)
+## Agent Behavior (Method Specification)
 
-The DynamicRetriever is responsible for:
-- Identifying broad topics from user queries
-- Organizing knowledge by topic hierarchies
-- Retrieving relevant documents using FAISS similarity search
-- Generating clarification questions to narrow down topics
+The agent follows a deterministic policy over three states:
 
-### 2. Generator (`generator.py`)
+- `ASK_CLARIFICATION`
+- `RETRIEVE_AND_ANSWER`
+- `ABSTAIN`
 
-The ResponseGenerator handles:
-- Generating responses based on retrieved context
-- Creating clarification prompts to narrow down topics
-- Producing focused responses for specific topics
-- Tracking generation metrics
+### Policy Inputs
 
-### 3. Pipeline (`pipeline.py`)
+- Ambiguity signals:
+  - query length
+  - ambiguity source class (`polysemy`, `vague_intent`, `underspecified_scope`, `topic_spread`)
+- Retrieval confidence signals:
+  - top-1 relevance score
+  - score margin (`top1 - top2`)
+  - minimum document count above confidence threshold
 
-The DynamicRAGPipeline orchestrates the entire process:
-- Processing initial queries and identifying topics
-- Deciding when clarification is needed
-- Managing the conversation flow
-- Integrating retrieval and generation components
+### Policy Rules (v1)
 
-### 4. Web Application (`app.py`)
+1. If `ambiguity_score >= tau_ask`, ask a clarification question (up to `max_clarification_turns`).
+2. Otherwise, run retrieval confidence checks.
+3. If confidence is too low (`top1 < tau_retrieve_min` or low evidence count), abstain.
+4. Else retrieve top-k evidence and generate an answer.
 
-The Flask web application provides:
-- Interactive web interface for querying the system
-- Real-time conversation updates via WebSocket
-- Dynamic topic visualization
-- User-friendly response presentation
+## Formal Problem Setup
 
-## Requirements
+### Input
+- `query`: current user question
+- `session_id` (optional): links turns so clarification answers are merged with the original query
+- `chat_history` (implicit in pipeline state): previous turns for the same `session_id`
+- retrieval corpus: fetched documents and candidate evidence passages
 
-### Core Dependencies
-- Python 3.8+
-- PyTorch >= 2.0.0
-- Transformers >= 4.30.0
-- FAISS-CPU >= 1.7.4
-- Sentence-Transformers >= 2.2.2
-- NumPy >= 1.24.0
-- Pandas >= 2.0.0
-- Scikit-learn >= 1.6.1
+### Policy
+- deterministic state machine:
+  - `ASK_CLARIFICATION`
+  - `RETRIEVE_AND_ANSWER`
+  - `ABSTAIN`
+- transition logic:
+  - ambiguity features (`polysemy`, `vague_intent`, `underspecified_scope`, `topic_spread`)
+  - confidence features (`top1`, `top1-top2`, evidence count)
 
-### Web Application Dependencies
-- Flask == 3.0.2
-- Flask-WTF == 1.2.1
-- Flask-SocketIO == 5.3.6
-- python-socketio == 5.11.1
-- python-engineio == 4.9.1
-- Werkzeug == 3.0.1
+### Output
+- final response text
+- source evidence list (`title`, `url`, relevance score)
+- decision trace (`policy_state`, ambiguity score, confidence scores, query id)
 
-### Additional Dependencies
-- python-dotenv >= 1.0.0
-- SQLAlchemy >= 2.0.0
-- requests >= 2.31.0
-- wikipedia >= 1.4.0
-- newsapi-python >= 0.2.7
-- arxiv >= 1.4.8
-- scholarly >= 1.7.11
+### Ambiguous vs Unambiguous Definition
+- **Ambiguous query**: more than one plausible interpretation or underspecified intent (for example, `Tell me about Python`).
+- **Unambiguous query**: single clear intent and scope (for example, `What is gradient descent?`).
 
-## Installation
+## Repository Structure
 
-1. Clone the repository:
+- `src/retriever.py`: document retrieval, ambiguity-source classification, targeted clarification templates
+- `src/pipeline.py`: policy state machine, thresholding, clarification turn control, decision logging
+- `evaluation/`: benchmark dataset, evaluation runner, and metrics aggregation
+- `evaluation/config.py`: pinned policy/eval/generation configuration
+- `paper/`: LaTeX partial draft
+- `blog/`: short public-facing explanation
+
+## Setup
+
 ```bash
-git clone https://github.com/yourusername/DA-RAG.git
-cd DA-RAG
-```
-
-2. Create and activate a virtual environment:
-```bash
-# Windows
 python -m venv venv
-.\venv\Scripts\activate
-
-# Linux/MacOS
-python -m venv venv
-source venv/bin/activate
-```
-
-3. Install dependencies:
-```bash
+venv\Scripts\activate
 pip install -r requirements.txt
 ```
 
-4. Set up environment variables:
-Create a `.env` file in the project root with the following variables:
-```
-OPENAI_API_KEY=your_api_key_here
-NEWS_API_KEY=your_news_api_key_here
-DATABASE_URL=your_database_url_here
-```
+## Quick Usage
 
-## Running the Application
-
-1. Start the Flask web application:
-```bash
-python app.py
-```
-
-2. Access the web interface at `http://localhost:5000`
-
-## Usage
-
-### Web Interface
-1. Open your web browser and navigate to `http://localhost:5000`
-2. Enter your query in the search box
-3. The system will:
-   - Process your initial query
-   - Ask clarification questions if needed
-   - Provide focused responses based on the narrowed topic
-4. View the conversation history and topic hierarchy in real-time
-
-### Python API
 ```python
 from src.pipeline import DynamicRAGPipeline
-from config import TOPIC_HIERARCHIES
 
-# Initialize the pipeline
-rag_pipeline = DynamicRAGPipeline()
-
-# Add knowledge with topic labels
-documents = [
-    "Python is a high-level programming language often used for web development.",
-    "Python snakes are non-venomous constrictors found in Africa and Asia.",
-    "Machine learning models require large datasets for training."
-]
-topics = [
-    ["python programming", "programming languages"],
-    ["python snake", "reptiles", "animals"],
-    ["machine learning", "artificial intelligence", "data science"]
-]
-rag_pipeline.add_knowledge(documents, topics)
-
-# Add topic hierarchies for narrowing
-rag_pipeline.add_topic_hierarchies(TOPIC_HIERARCHIES)
-
-# Process a query
-result = rag_pipeline.process_query("Tell me about Python")
-print(result)
+pipeline = DynamicRAGPipeline()
+result = pipeline.process_query("Tell me about Python", session_id="demo")
+print(result["policy_state"])
+print(result["response"])
 ```
 
-## Contributing
+If the policy asks a clarification, send the user reply in the next call with the same `session_id`:
 
-Contributions are welcome! Please feel free to submit a Pull Request.
+```python
+follow_up = pipeline.process_query("I mean Python programming language for backend APIs", session_id="demo")
+print(follow_up["policy_state"])
+print(follow_up["response"])
+```
+
+## Evaluation
+
+Run all baselines:
+
+```bash
+python evaluation/run_eval.py --dataset evaluation/dataset_ambiguous.jsonl --output_dir results --mode lightweight --judge_mode openai --seed 42
+```
+
+Run with full pipeline models (if all dependencies are installed):
+
+```bash
+python evaluation/run_eval.py --dataset evaluation/dataset_ambiguous.jsonl --output_dir results --mode pipeline --judge_mode openai --seed 42
+```
+
+This produces:
+
+- `results/eval_records.json`
+- `results/results_summary.csv`
+- `results/judge_traces.jsonl`
+- `results/policy_decisions.jsonl` (pipeline mode decision traces)
+
+Evaluation metrics include:
+- relevance proxy and faithfulness proxy
+- LLM-judge relevance and faithfulness scores
+- `precision@k` and `recall@k` retrieval metrics
+- clarification-turn count, latency, and abstention rate
+
+## Reproducibility Notes
+
+- Seed controls are applied in both `src/pipeline.py` and `evaluation/run_eval.py`.
+- Centralized config is stored in `evaluation/config.py`:
+  - policy thresholds
+  - generation parameters
+  - judge model settings
+- Known nondeterminism caveat:
+  - external APIs and model backends can still introduce minor variation across runs.
+
+## End-to-End Runbook (Show Everything)
+
+### 1) Run tests
+```bash
+python -m unittest discover -s tests
+```
+
+### 2) Run baseline evaluation
+```bash
+python evaluation/run_eval.py --dataset evaluation/dataset_ambiguous.jsonl --output_dir results --mode lightweight --judge_mode proxy --seed 42
+```
+
+### 3) Run full pipeline evaluation
+```bash
+python evaluation/run_eval.py --dataset evaluation/dataset_ambiguous.jsonl --output_dir results --mode pipeline --judge_mode openai --seed 42
+```
+
+### 4) Start API server
+```bash
+python web/app.py
+```
+
+### 5) Send a query (single-turn)
+```bash
+curl -X POST http://localhost:5000/api/query -H "Content-Type: application/json" -d "{\"query\":\"What is RAG?\"}"
+```
+
+### 6) Send a clarification follow-up (multi-turn with same session id)
+Python snippet:
+```python
+from src.pipeline import DynamicRAGPipeline
+
+pipeline = DynamicRAGPipeline()
+first = pipeline.process_query("Tell me about Python", session_id="demo_user_1")
+print(first["policy_state"], first["response"], first.get("questions"))
+
+second = pipeline.process_query("I mean Python programming language", session_id="demo_user_1")
+print(second["policy_state"], second["response"], second["sources"])
+```
+
+### 7) Where to inspect outputs
+- `results/results_summary.csv`: aggregate metrics per baseline
+- `results/eval_records.json`: per-query records and summaries
+- `results/judge_traces.jsonl`: judge prompts/outputs
+- `results/policy_decisions.jsonl`: policy transitions in pipeline mode
+
+## Deliverables Coverage
+
+- Draft paper idea, question, methodology, and contribution: captured in `paper/`
+- Reproducible code sample: this repository
+- Short blog post for broader audience: `blog/clarification_first_agentic_rag.md`
 
 ## License
 
-This project is licensed under the MIT License - see the LICENSE file for details.
+MIT License. See `LICENSE`.

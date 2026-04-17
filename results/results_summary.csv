@@ -1,0 +1,4 @@
+baseline,avg_relevance,avg_faithfulness,avg_judge_relevance,avg_judge_faithfulness,avg_precision_at_k,avg_recall_at_k,avg_latency_sec,avg_retrieval_latency_sec,avg_judge_latency_sec,avg_clarification_turns,abstention_rate,n_samples
+vanilla_rag,0.092652,0.710476,0.305,0.187,0.5,0.5,0.002023,0.0012,1.046021,0,0.0,100
+always_clarify,0.076895,0.223761,0.842,0.828,0.81,0.655,0.003036,0.0016,1.111683,1,0.0,100
+policy_darag,0.085304,0.2242,0.835,0.846,1.0,0.845,0.004315,0.0016,1.152608,0.5,0.0,100

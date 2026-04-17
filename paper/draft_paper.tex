@@ -1,0 +1,112 @@
+\documentclass[11pt]{article}
+\usepackage[margin=1in]{geometry}
+\usepackage{booktabs}
+\usepackage{hyperref}
+\title{Clarification-First Agentic RAG for Ambiguous Queries}
+\author{Ananya Singh}
+\date{\today}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+Retrieval-Augmented Generation (RAG) systems often fail on ambiguous user queries because they retrieve and generate before disambiguating intent. We propose a clarification-first policy for agentic RAG that decides between three actions: ask clarification, retrieve and answer, or abstain when evidence is weak. Our hypothesis is that bounded clarification improves relevance and faithfulness for ambiguous queries compared with vanilla RAG.
+\end{abstract}
+
+\section{Core Question}
+Does a clarification-first retrieval policy improve answer relevance and factuality on ambiguous queries in agentic RAG compared with standard answer-first baselines?
+
+\section{Why It Matters}
+Real-world assistants receive underspecified and polysemous queries (e.g., ``Tell me about Python''). Early retrieval errors can cascade into hallucinated or off-target responses. Agentic systems therefore need a robust decision policy, not only better retrievers or larger generators.
+
+\section{Methodology}
+The proposed DA-RAG policy maps each turn to one of three states:
+\begin{itemize}
+    \item \texttt{ASK\_CLARIFICATION}
+    \item \texttt{RETRIEVE\_AND\_ANSWER}
+    \item \texttt{ABSTAIN}
+\end{itemize}
+
+Policy inputs include ambiguity features (query length, ambiguity class) and retrieval confidence features (top-1 score, score margin, evidence count). If ambiguity exceeds threshold $\tau_{ask}$, the agent asks one targeted clarification question. If evidence confidence is low, it abstains. Otherwise it retrieves top-k evidence and generates an answer with source attribution.
+
+\section{Formal Problem Setup}
+\textbf{Input:}
+\begin{itemize}
+    \item user query $q_t$
+    \item optional session context $h_t$ (chat history associated with session id)
+    \item retrieval corpus $\mathcal{D}$
+\end{itemize}
+
+\textbf{Policy:}
+\[
+\pi(q_t, h_t, \mathcal{D}) \rightarrow \{ASK\_CLARIFICATION,\ RETRIEVE\_AND\_ANSWER,\ ABSTAIN\}
+\]
+where the decision is based on ambiguity features and retrieval confidence features.
+
+\textbf{Output:}
+\begin{itemize}
+    \item response text $y_t$
+    \item cited evidence set $E_t$
+    \item decision trace (state, scores, latency)
+\end{itemize}
+
+\textbf{Ambiguity split:}
+queries are labeled as \emph{ambiguous} when multiple valid intents exist or intent is underspecified, and \emph{unambiguous} when intent is singular and specific.
+
+\section{Evaluation Plan}
+\textbf{Dataset:} A 100-query benchmark with ambiguous and unambiguous slices (polysemy and vague-intent subsets).\\
+\textbf{Baselines:}
+\begin{enumerate}
+    \item Vanilla RAG (never clarify)
+    \item Always Clarify
+    \item Policy-based DA-RAG (proposed)
+\end{enumerate}
+\textbf{Metrics:}
+\begin{itemize}
+    \item Relevance
+    \item Faithfulness to retrieved evidence
+    \item Retrieval precision@k and recall@k
+    \item Clarification turns per query
+    \item Latency and abstention rate
+\end{itemize}
+
+\section{Preliminary Results Template}
+\begin{table}[h]
+\centering
+\begin{tabular}{lcccc}
+\toprule
+Method & Relevance $\uparrow$ & Faithfulness $\uparrow$ & Clarifications $\downarrow$ & Latency $\downarrow$ \\
+\midrule
+Vanilla RAG & TBD & TBD & 0.00 & TBD \\
+Always Clarify & TBD & TBD & TBD & TBD \\
+Policy DA-RAG & TBD & TBD & TBD & TBD \\
+\bottomrule
+\end{tabular}
+\caption{Evaluation template for the three baselines.}
+\end{table}
+
+\section{Anticipated Contribution}
+This work contributes: (1) a deterministic and auditable clarification policy for agentic RAG, (2) an ambiguity-focused evaluation harness, and (3) empirical evidence that selective clarification can improve answer quality while controlling interaction cost.
+
+\section{Evaluation Pitfalls and Fixes}
+Initial experiments showed contradictory metrics (e.g., strong retrieval precision with low relevance), which indicated evaluation-pipeline issues rather than a purely model-quality failure. We addressed three classes of problems: (i) retrieval ID mapping consistency for precision@k/recall@k, (ii) strict judge-output parsing and explicit fallback tagging, and (iii) latency precision and stage-level logging. After these fixes, metric behavior is directionally more interpretable and supports analysis of clarification-retrieval-faithfulness trade-offs.
+
+\section{Ablation View}
+\begin{table}[h]
+\centering
+\begin{tabular}{lccc}
+\toprule
+Setting & Clarification Policy & Retrieval Reliability & Faithfulness Trend \\
+\midrule
+Vanilla RAG & Never clarify & Lower on ambiguous queries & Unstable \\
+Always Clarify & Always clarify & Moderate & Inconsistent on simple queries \\
+Policy DA-RAG & Clarify when needed & Highest in ambiguous slice & Still generation-limited \\
+\bottomrule
+\end{tabular}
+\caption{Qualitative ablation summary: retrieval improves with adaptive clarification, while generation grounding remains the bottleneck.}
+\end{table}
+
+\section{Limitations and Future Work}
+Current evaluation combines automatic proxies with LLM-as-judge scoring, which can still introduce variance and evaluator bias. Future work should include larger human-annotated datasets, inter-annotator agreement analysis, and policy learning beyond fixed thresholds.
+
+\end{document}
